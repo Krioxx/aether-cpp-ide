@@ -68,6 +68,7 @@ public class CppEnginePlugin extends Plugin {
                 String nativeDir = getContext().getApplicationInfo().nativeLibraryDir;
                 File linkDir = new File(dir, "liblinks");
                 setupSymlinks(ndkDir, linkDir, nativeDir);
+                try { File ldLink = new File(linkDir, "ld.lld"); if (ldLink.exists()) ldLink.delete(); Os.symlink(new File(nativeDir, "liblld_bin.so").getAbsolutePath(), ldLink.getAbsolutePath()); } catch (Throwable ignored) {}
 
                 File src = new File(dir, "main.cpp");
                 File bin = new File(dir, "app.out");
@@ -98,7 +99,7 @@ public class CppEnginePlugin extends Plugin {
                     " -L" + libRoot + "/aarch64-linux-android" +
                     " -L" + libRoot +
                     " -L" + resRoot + "/lib/linux" +
-                    " -fuse-ld=" + new File(nativeDir, "liblld_bin.so").getAbsolutePath() +
+                    " -fuse-ld=" + new File(linkDir, "ld.lld").getAbsolutePath() +
                     " -lc++_shared -lm -ldl -lc " +
                     src.getAbsolutePath() + " -o " + bin.getAbsolutePath() + " 2>&1";
 
