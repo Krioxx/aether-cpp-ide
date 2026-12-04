@@ -46,10 +46,7 @@ for line in data.splitlines():
                 deps.append(name)
         dep_map[cur_pkg] = deps
 
-# Resolve ALL transitive dependencies automatically
-to_fetch = []
-seen = set()
-q = deque(ROOT_PKGS)
+to_fetch, seen, q = [], set(), deque(ROOT_PKGS)
 while q:
     p = q.popleft()
     if p in seen or p not in pkg_map:
@@ -64,7 +61,6 @@ print(f"Resolved {len(to_fetch)} packages: {to_fetch}")
 for p in to_fetch:
     url = BASE + pkg_map[p]
     out = f"/tmp/tmx-debs/{p}.deb"
-    print(f"Fetching {p}...")
     with open(out, "wb") as f:
         f.write(fetch_bytes(url))
     subprocess.run(["dpkg-deb", "-x", out, "/tmp/tmx-root"], check=True)
@@ -84,7 +80,6 @@ def copy_real(src, dst):
     if os.path.isfile(real):
         shutil.copy2(real, dst)
         os.chmod(dst, 0o755)
-        print(f"Copied {real} -> {dst}")
 
 for name in ["clang-21", "clang-20", "clang-19", "clang++", "clang"]:
     p = os.path.join(bin_dir, name)
@@ -98,14 +93,21 @@ for name in ["lld", "ld.lld"]:
         copy_real(p, os.path.join(jni_dir, "liblld_bin.so"))
         break
 
+symlinks = set()
 if os.path.isdir(lib_dir):
     for f in os.listdir(lib_dir):
         full = os.path.join(lib_dir, f)
         if f.endswith(".so") or ".so." in f:
             real = os.path.realpath(full)
             if os.path.isfile(real):
-                target_name = f if f.endswith(".so") else f.split(".so")[0] + ".so"
+                target_name = f if f.endswith(".so") else f.split(".so.")[0] + ".so"
                 shutil.copy2(real, os.path.join(jni_dir, target_name))
+                if f != target_name:
+                    symlinks.add(f"{f}={target_name}")
+
+with open(os.path.join(ndk_dir, "symlinks.txt"), "w") as sf:
+    for line in sorted(symlinks):
+        sf.write(line + "\n")
 
 if os.path.isdir(inc_dir):
     shutil.copytree(inc_dir, os.path.join(ndk_dir, "include"), dirs_exist_ok=True)
@@ -115,19 +117,3 @@ if os.path.isdir(lib_dir):
     for f in os.listdir(lib_dir):
         if f.endswith((".o", ".a")):
             shutil.copy2(os.path.join(lib_dir, f), os.path.join(ndk_dir, "lib", f))
-
-print("Patching versioned .so.X DT_NEEDED entries with patchelf...")
-for fname in os.listdir(jni_dir):
-    fpath = os.path.join(jni_dir, fname)
-    if not os.path.isfile(fpath):
-        continue
-    res = subprocess.run(["patchelf", "--print-needed", fpath], capture_output=True, text=True)
-    if res.returncode != 0:
-        continue
-    for needed in res.stdout.splitlines():
-        needed = needed.strip()
-        if ".so." in needed:
-            base = needed.split(".so.")[0] + ".so"
-            if os.path.exists(os.path.join(jni_dir, base)):
-                subprocess.run(["patchelf", "--replace-needed", needed, base, fpath], check=False)
-                print(f"Patched {fname}: {needed} -> {base}")

@@ -1,13 +1,13 @@
 package com.aether.cppide;
 
 import android.content.res.AssetManager;
+import android.system.Os;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.*;
-import java.util.*;
 
 @CapacitorPlugin(name = "CppEngine")
 public class CppEnginePlugin extends Plugin {
@@ -28,6 +28,25 @@ public class CppEnginePlugin extends Plugin {
         }
     }
 
+    private void setupSymlinks(File ndkDir, File linkDir, String nativeDir) {
+        if (!linkDir.exists()) linkDir.mkdirs();
+        File symFile = new File(ndkDir, "symlinks.txt");
+        if (!symFile.exists()) return;
+        try (BufferedReader br = new BufferedReader(new FileReader(symFile))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                String[] parts = line.trim().split("=");
+                if (parts.length == 2) {
+                    File link = new File(linkDir, parts[0]);
+                    if (link.exists()) link.delete();
+                    try {
+                        Os.symlink(new File(nativeDir, parts[1]).getAbsolutePath(), link.getAbsolutePath());
+                    } catch (Throwable ignored) {}
+                }
+            }
+        } catch (IOException ignored) {}
+    }
+
     @PluginMethod
     public void compileAndRun(PluginCall call) {
         final String code = call.getString("code", "");
@@ -38,30 +57,31 @@ public class CppEnginePlugin extends Plugin {
             try {
                 File dir = getContext().getFilesDir();
                 File ndkDir = new File(dir, "ndk");
-                File marker = new File(ndkDir, ".extracted");
+                File marker = new File(ndkDir, ".extracted_v2");
                 if (!marker.exists()) {
                     copyAssetsDir(getContext().getAssets(), "ndk", ndkDir);
                     marker.createNewFile();
                 }
 
+                String nativeDir = getContext().getApplicationInfo().nativeLibraryDir;
+                File linkDir = new File(dir, "liblinks");
+                setupSymlinks(ndkDir, linkDir, nativeDir);
+
                 File src = new File(dir, "main.cpp");
                 File bin = new File(dir, "app.out");
                 try (FileWriter fw = new FileWriter(src)) { fw.write(code); }
 
-                String nativeDir = getContext().getApplicationInfo().nativeLibraryDir;
                 File clangBin = new File(nativeDir, "libclang_bin.so");
+                String ldPath = linkDir.getAbsolutePath() + ":" + nativeDir;
 
                 String shellCmd =
-                    "export LD_LIBRARY_PATH=" + nativeDir + ":$LD_LIBRARY_PATH; " +
-                    "echo '=== CLANG VERSION ==='; " +
-                    clangBin.getAbsolutePath() + " --version 2>&1; " +
-                    "echo 'VER_EXIT='$?; " +
-                    "echo '=== COMPILE ==='; " +
+                    "export LD_LIBRARY_PATH=" + ldPath + "; " +
                     clangBin.getAbsolutePath() +
                     " -x c++ -std=c++20 -O1" +
                     " --sysroot=" + ndkDir.getAbsolutePath() +
                     " -isystem " + new File(ndkDir, "include/c++/v1").getAbsolutePath() +
                     " -isystem " + new File(ndkDir, "include").getAbsolutePath() +
+                    " -L" + linkDir.getAbsolutePath() +
                     " -L" + nativeDir +
                     " -L" + new File(ndkDir, "lib").getAbsolutePath() +
                     " -fuse-ld=" + new File(nativeDir, "liblld_bin.so").getAbsolutePath() +
@@ -89,7 +109,7 @@ public class CppEnginePlugin extends Plugin {
                 bin.setExecutable(true);
                 ProcessBuilder runPb = new ProcessBuilder(bin.getAbsolutePath());
                 runPb.directory(dir);
-                runPb.environment().put("LD_LIBRARY_PATH", nativeDir);
+                runPb.environment().put("LD_LIBRARY_PATH", ldPath);
                 runPb.redirectErrorStream(true);
                 Process runProc = runPb.start();
 
