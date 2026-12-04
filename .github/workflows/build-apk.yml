@@ -37,26 +37,32 @@ jobs:
           cp -r /tmp/cppide/* android/app/src/main/java/com/aether/cppide/ 2>/dev/null || true
           npx cap sync android
 
-      - name: Bundle NDK Toolchain & Sysroot into APK Assets/jniLibs
+      - name: Fetch Real ARM64 (aarch64) Clang & LLD Packages
         run: |
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/ndk
-          NDK_ROOT=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 2>/dev/null | sort -V | tail -n 1)
-          echo "NDK_ROOT=$NDK_ROOT"
-          ls -la "$NDK_ROOT" || true
-          LLVM_BIN=$(find "$NDK_ROOT/toolchains/llvm/prebuilt" -maxdepth 2 -name "bin" -type d 2>/dev/null | head -n 1)
-          SYSROOT=$(find "$NDK_ROOT/toolchains/llvm/prebuilt" -maxdepth 2 -name "sysroot" -type d 2>/dev/null | head -n 1)
-          echo "LLVM_BIN=$LLVM_BIN"
-          echo "SYSROOT=$SYSROOT"
-          if [ -n "$LLVM_BIN" ]; then
-            cp -L "$LLVM_BIN/clang" android/app/src/main/jniLibs/arm64-v8a/libclang.so 2>/dev/null || true
-            cp -L "$LLVM_BIN/ld.lld" android/app/src/main/jniLibs/arm64-v8a/liblld.so 2>/dev/null || true
+          set -e
+          mkdir -p /tmp/arm64-pkgs /tmp/arm64-root android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/ndk
+          sudo dpkg --add-architecture arm64
+          sudo apt-get update
+          cd /tmp/arm64-pkgs
+          apt-get download clang:arm64 lld:arm64 libstdc++-14-dev:arm64 libc6-dev:arm64 || apt-get download clang:arm64 lld:arm64 || true
+          for deb in /tmp/arm64-pkgs/*.deb; do
+            [ -f "$deb" ] && dpkg-deb -x "$deb" /tmp/arm64-root
+          done
+          cd "$GITHUB_WORKSPACE"
+          CLANG_ARM64=$(find /tmp/arm64-root -name "clang++*" -o -name "clang-*" -type f 2>/dev/null | head -n 1)
+          LLD_ARM64=$(find /tmp/arm64-root -name "ld.lld*" -type f 2>/dev/null | head -n 1)
+          echo "CLANG_ARM64=$CLANG_ARM64"
+          echo "LLD_ARM64=$LLD_ARM64"
+          if [ -n "$CLANG_ARM64" ]; then
+            cp -L "$CLANG_ARM64" android/app/src/main/jniLibs/arm64-v8a/libclang.so
           fi
-          if [ -n "$SYSROOT" ]; then
-            cp -r "$SYSROOT/usr/include/c++" android/app/src/main/assets/ndk/cxx-include 2>/dev/null || true
-            cp -r "$SYSROOT/usr/include/aarch64-linux-android" android/app/src/main/assets/ndk/aarch64-include 2>/dev/null || true
+          if [ -n "$LLD_ARM64" ]; then
+            cp -L "$LLD_ARM64" android/app/src/main/jniLibs/arm64-v8a/liblld.so
           fi
-          ls -lh android/app/src/main/jniLibs/arm64-v8a/ android/app/src/main/assets/ndk/ || true
-          file android/app/src/main/jniLibs/arm64-v8a/* || true
+          find /tmp/arm64-root -name "*.so*" -type f -exec cp -L {} android/app/src/main/jniLibs/arm64-v8a/ \; 2>/dev/null || true
+          find /tmp/arm64-root/usr/include -maxdepth 2 -type d -exec cp -r {} android/app/src/main/assets/ndk/ \; 2>/dev/null || true
+          ls -lh android/app/src/main/jniLibs/arm64-v8a/ | head -n 30
+          file android/app/src/main/jniLibs/arm64-v8a/libclang.so android/app/src/main/jniLibs/arm64-v8a/liblld.so 2>/dev/null || true
 
       - name: Enable Legacy JNI Packaging for Android 10+
         run: |
