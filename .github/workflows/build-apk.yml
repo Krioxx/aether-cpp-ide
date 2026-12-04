@@ -58,7 +58,7 @@ jobs:
           if [ -n "$LLD_CANDIDATE" ]; then
             cp "$LLD_CANDIDATE" android/app/src/main/jniLibs/arm64-v8a/liblld.so
           fi
-          ls -lh android/app/src/main/jniLibs/arm64-v8a/
+          ls -lh android/app/src/main/jniLibs/arm64-v8a/ && file android/app/src/main/jniLibs/arm64-v8a/* || true
 
       - name: Enable Legacy JNI Packaging for Android 10+
         run: |
