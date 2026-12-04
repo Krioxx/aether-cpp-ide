@@ -40,10 +40,11 @@ public class CppEnginePlugin extends Plugin {
                 String[] parts = line.trim().split("=");
                 if (parts.length == 2) {
                     File link = new File(linkDir, parts[0]);
-                    if (link.exists()) link.delete();
-                    try {
-                        Os.symlink(new File(nativeDir, parts[1]).getAbsolutePath(), link.getAbsolutePath());
-                    } catch (Throwable ignored) {}
+                    if (!link.exists()) {
+                        try {
+                            Os.symlink(new File(nativeDir, parts[1]).getAbsolutePath(), link.getAbsolutePath());
+                        } catch (Throwable ignored) {}
+                    }
                 }
             }
         } catch (IOException ignored) {}
@@ -59,39 +60,74 @@ public class CppEnginePlugin extends Plugin {
             try {
                 File dir = getContext().getFilesDir();
                 File ndkDir = new File(dir, "ndk");
+                String nativeDir = getContext().getApplicationInfo().nativeLibraryDir;
+                File linkDir = new File(dir, "liblinks");
+
                 File marker = new File(ndkDir, ".extracted_final");
                 if (!marker.exists()) {
                     copyAssetsDir(getContext().getAssets(), "ndk", ndkDir);
                     marker.createNewFile();
                 }
 
-                String nativeDir = getContext().getApplicationInfo().nativeLibraryDir;
-                File linkDir = new File(dir, "liblinks");
-                setupSymlinks(ndkDir, linkDir, nativeDir);
-                try { File ldLink = new File(linkDir, "ld.lld"); if (ldLink.exists()) ldLink.delete(); Os.symlink(new File(nativeDir, "liblld_bin.so").getAbsolutePath(), ldLink.getAbsolutePath()); } catch (Throwable ignored) {}
-
-                File src = new File(dir, "main.cpp");
-                File bin = new File(dir, "app.out");
-                try (FileWriter fw = new FileWriter(src)) { fw.write(code); }
+                // Cache symlinks once per nativeLibraryDir path
+                File linkMarker = new File(linkDir, ".links_ready");
+                String savedNative = "";
+                if (linkMarker.exists()) {
+                    try (BufferedReader r = new BufferedReader(new FileReader(linkMarker))) {
+                        savedNative = r.readLine();
+                    } catch (Throwable ignored) {}
+                }
+                if (!nativeDir.equals(savedNative)) {
+                    setupSymlinks(ndkDir, linkDir, nativeDir);
+                    try {
+                        File ldLink = new File(linkDir, "ld.lld");
+                        if (ldLink.exists()) ldLink.delete();
+                        Os.symlink(new File(nativeDir, "liblld_bin.so").getAbsolutePath(), ldLink.getAbsolutePath());
+                    } catch (Throwable ignored) {}
+                    try (FileWriter fw = new FileWriter(linkMarker)) { fw.write(nativeDir); }
+                }
 
                 File clangBin = new File(nativeDir, "libclang_bin.so");
                 String ldPath = linkDir.getAbsolutePath() + ":" + nativeDir;
-
                 String incRoot = new File(ndkDir, "include").getAbsolutePath();
                 String libRoot = new File(ndkDir, "lib").getAbsolutePath();
                 String resRoot = new File(ndkDir, "clang-res").getAbsolutePath();
 
-                String shellCmd =
-                    "export LD_LIBRARY_PATH=" + ldPath + "; " +
-                    clangBin.getAbsolutePath() +
+                String baseFlags =
                     " --target=aarch64-linux-android24" +
-                    " -x c++ -std=c++20 -O1" +
+                    " -std=c++20 -O0" +
                     " -resource-dir=" + resRoot +
                     " --sysroot=" + ndkDir.getAbsolutePath() +
                     " -isystem " + incRoot + "/c++/v1" +
                     " -isystem " + resRoot + "/include" +
                     " -isystem " + incRoot + "/aarch64-linux-android" +
-                    " -isystem " + incRoot +
+                    " -isystem " + incRoot;
+
+                // Build Precompiled Header (PCH) once for instant < 0.4s compiles
+                File pchHeader = new File(dir, "pch.hpp");
+                File pchOut = new File(dir, "pch.hpp.pch");
+                if (!pchOut.exists()) {
+                    try (FileWriter fw = new FileWriter(pchHeader)) {
+                        fw.write("#include <iostream>\n#include <vector>\n#include <string>\n#include <algorithm>\n#include <cmath>\n#include <map>\n#include <set>\n#include <unordered_map>\n#include <queue>\n#include <stack>\n");
+                    }
+                    String pchCmd =
+                        "export LD_LIBRARY_PATH=" + ldPath + "; " +
+                        clangBin.getAbsolutePath() + baseFlags +
+                        " -x c++-header " + pchHeader.getAbsolutePath() +
+                        " -o " + pchOut.getAbsolutePath() + " 2>&1";
+                    Process pchProc = new ProcessBuilder("/system/bin/sh", "-c", pchCmd).directory(dir).start();
+                    pchProc.waitFor();
+                }
+
+                File src = new File(dir, "main.cpp");
+                File bin = new File(dir, "app.out");
+                try (FileWriter fw = new FileWriter(src)) { fw.write(code); }
+
+                String pchFlag = pchOut.exists() ? (" -include-pch " + pchOut.getAbsolutePath()) : "";
+                String shellCmd =
+                    "export LD_LIBRARY_PATH=" + ldPath + "; " +
+                    clangBin.getAbsolutePath() + baseFlags + pchFlag +
+                    " -x c++" +
                     " -B" + libRoot + "/aarch64-linux-android" +
                     " -B" + libRoot +
                     " -L" + linkDir.getAbsolutePath() +
@@ -121,7 +157,6 @@ public class CppEnginePlugin extends Plugin {
                     return;
                 }
 
-                bin.setExecutable(true);
                 ProcessBuilder runPb = new ProcessBuilder("/system/bin/linker64", bin.getAbsolutePath());
                 runPb.directory(dir);
                 runPb.environment().put("LD_LIBRARY_PATH", ldPath);
