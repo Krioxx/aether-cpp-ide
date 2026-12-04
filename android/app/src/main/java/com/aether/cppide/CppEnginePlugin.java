@@ -75,7 +75,7 @@ public class CppEnginePlugin extends Plugin {
                 File pchOut = new File(dir, "pch.hpp.pch");
                 String pchFlag = pchOut.exists() ? (" -include-pch " + pchOut.getAbsolutePath()) : "";
                 String cmd =
-                    "export LD_LIBRARY_PATH=" + ldPath + "; " +
+                    "mkdir -p " + getContext().getCacheDir().getAbsolutePath() + " && export TMPDIR=" + getContext().getCacheDir().getAbsolutePath() + " LD_LIBRARY_PATH=" + ldPath + "; " +
                     clangBin.getAbsolutePath() +
                     " --target=aarch64-linux-android24 -std=c++20 -fsyntax-only -fno-color-diagnostics" +
                     " -resource-dir=" + resRoot +
@@ -162,7 +162,7 @@ public class CppEnginePlugin extends Plugin {
                         fw.write("#include <iostream>\n#include <vector>\n#include <string>\n#include <algorithm>\n#include <cmath>\n#include <map>\n#include <set>\n#include <unordered_map>\n#include <queue>\n#include <stack>\n");
                     }
                     String pchCmd =
-                        "export LD_LIBRARY_PATH=" + ldPath + "; " +
+                        "mkdir -p " + getContext().getCacheDir().getAbsolutePath() + " && export TMPDIR=" + getContext().getCacheDir().getAbsolutePath() + " LD_LIBRARY_PATH=" + ldPath + "; " +
                         clangBin.getAbsolutePath() + baseFlags +
                         " -x c++-header " + pchHeader.getAbsolutePath() +
                         " -o " + pchOut.getAbsolutePath() + " 2>&1";
@@ -176,7 +176,7 @@ public class CppEnginePlugin extends Plugin {
 
                 String pchFlag = pchOut.exists() ? (" -include-pch " + pchOut.getAbsolutePath()) : "";
                 String shellCmd =
-                    "export LD_LIBRARY_PATH=" + ldPath + "; " +
+                    "mkdir -p " + getContext().getCacheDir().getAbsolutePath() + " && export TMPDIR=" + getContext().getCacheDir().getAbsolutePath() + " LD_LIBRARY_PATH=" + ldPath + "; " +
                     clangBin.getAbsolutePath() + baseFlags + pchFlag +
                     " -x c++" +
                     " -B" + libRoot + "/aarch64-linux-android" +

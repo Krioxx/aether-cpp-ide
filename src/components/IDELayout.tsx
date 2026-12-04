@@ -168,7 +168,7 @@ export const IDELayout: React.FC = () => {
           <button onClick={() => openFindReplace(viewRef.current)} className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#7dcfff]" title="Find"><Search size={14} /></button>
           <button onClick={() => setModalOpen(true)} className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#bb9af7]/30 bg-[#bb9af7]/10 text-[#bb9af7]" title="Snippet"><Plus size={14} /></button>
           <button onClick={() => setSettingsOpen(true)} className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#a9b1d6]" title="Settings & Themes"><Settings size={14} /></button>
-          <button onClick={async () => { try { const r = await openWorkspaceDirectory(); setFiles(r.files); setFileTree(r.tree); setStorageMode(r.mode); if (r.firstFile) openFileTab(r.firstFile); } catch {} }} className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#e0af68]"><FolderOpen size={14} /></button>
+          <button onClick={async () => { try { const r = await openWorkspaceDirectory(); setFiles(r.files); setFileTree(r.tree); setStorageMode(r.mode); if (r.firstFile) openFileTab(r.firstFile); setSidebarOpen(true); } catch {} }} className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#e0af68]"><FolderOpen size={14} /></button>
           {isRunning === false ? (
             <button onClick={handleRun} disabled={false} className="flex h-8 items-center gap-1 rounded-xl bg-gradient-to-r from-[#9ece6a] to-[#73daca] px-3 text-xs font-bold text-[#0f1017] disabled:opacity-40"><Play size={12} fill="currentColor" />Run</button>
           ) : (

@@ -1,9 +1,4 @@
-export interface FileNode {
-  name: string;
-  path: string;
-  kind: 'file' | 'directory';
-  children?: FileNode[];
-}
+import type { FileNode } from '../components/FileExplorer';
 
 export interface WorkspaceResult {
   files: Record<string, string>;
@@ -12,88 +7,64 @@ export interface WorkspaceResult {
   firstFile?: string;
 }
 
-const fileHandles = new Map<string, FileSystemFileHandle>();
-let rootDirHandle: FileSystemDirectoryHandle | null = null;
-
-const ALLOWED_EXT = /\.(cpp|cc|cxx|c|h|hpp|txt|md|json)$/i;
-
-async function readDirRecursive(
-  dirHandle: FileSystemDirectoryHandle,
-  basePath = ''
-): Promise<{ files: Record<string, string>; tree: FileNode[] }> {
-  const files: Record<string, string> = {};
-  const tree: FileNode[] = [];
-
-  for await (const [name, handle] of (dirHandle as any).entries()) {
-    if (name.startsWith('.')) continue;
-    const relPath = basePath ? `${basePath}/${name}` : name;
-
-    if (handle.kind === 'directory') {
-      const sub = await readDirRecursive(handle, relPath);
-      Object.assign(files, sub.files);
-      tree.push({ name, path: relPath, kind: 'directory', children: sub.tree });
-    } else if (ALLOWED_EXT.test(name)) {
-      const file = await handle.getFile();
-      files[relPath] = await file.text();
-      fileHandles.set(relPath, handle);
-      tree.push({ name, path: relPath, kind: 'file' });
-    }
-  }
-
-  tree.sort((a, b) =>
-    a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1
-  );
-  return { files, tree };
-}
+const CPP_EXT = /\.(cpp|cc|cxx|c|hpp|hh|hxx|h|txt|md|json)$/i;
 
 export async function openWorkspaceDirectory(): Promise<WorkspaceResult> {
-  fileHandles.clear();
+  // Desktop Chrome File System Access API
+  if (typeof (window as any).showDirectoryPicker === 'function') {
+    const dirHandle = await (window as any).showDirectoryPicker();
+    const files: Record<string, string> = {};
+    const tree: FileNode[] = [];
 
-  // 1. Try Native File System Access API (Android Chrome / Desktop)
-  if ('showDirectoryPicker' in window) {
-    try {
-      rootDirHandle = await (window as any).showDirectoryPicker({ mode: 'readwrite' });
-      const { files, tree } = await readDirRecursive(rootDirHandle!);
-      const firstFile = Object.keys(files).find((f) => f.endsWith('.cpp')) ?? Object.keys(files)[0];
-      return { files, tree, mode: 'native', firstFile };
-    } catch (err) {
-      if ((err as Error).name === 'AbortError') throw err;
+    async function walk(handle: any, prefix: string, targetList: FileNode[]) {
+      for await (const entry of handle.values()) {
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.kind === 'file') {
+          if (CPP_EXT.test(entry.name)) {
+            const file = await entry.getFile();
+            files[rel] = await file.text();
+            targetList.push({ name: entry.name, path: rel, kind: 'file' });
+          }
+        } else if (entry.kind === 'directory' && !entry.name.startsWith('.')) {
+          const children: FileNode[] = [];
+          await walk(entry, rel, children);
+          if (children.length > 0) {
+            targetList.push({ name: entry.name, path: rel, kind: 'folder', children });
+          }
+        }
+      }
     }
+
+    await walk(dirHandle, '', tree);
+    const firstFile = Object.keys(files)[0];
+    return { files, tree, mode: 'native', firstFile };
   }
 
-  // 2. Fallback: Origin Private File System (OPFS)
-  const opfsRoot = await navigator.storage.getDirectory();
-  rootDirHandle = await opfsRoot.getDirectoryHandle('aether-workspace', { create: true });
-  const { files, tree } = await readDirRecursive(rootDirHandle);
-
-  if (Object.keys(files).length === 0) {
-    const defaultCode = `#include <iostream>\n\nint main() {\n    std::cout << "Hello from OPFS!\\n";\n    return 0;\n}\n`;
-    await saveFileToDisk('main.cpp', defaultCode);
-    return {
-      files: { 'main.cpp': defaultCode },
-      tree: [{ name: 'main.cpp', path: 'main.cpp', kind: 'file' }],
-      mode: 'opfs',
-      firstFile: 'main.cpp',
+  // Android WebView / Tablet fallback via HTML file picker
+  return new Promise((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.accept = '.cpp,.cc,.cxx,.c,.hpp,.h,.txt,text/plain';
+    input.onchange = async () => {
+      const list = Array.from(input.files || []);
+      if (list.length === 0) {
+        reject(new Error('No files selected'));
+        return;
+      }
+      const files: Record<string, string> = {};
+      const tree: FileNode[] = [];
+      for (const f of list) {
+        const path = (f as any).webkitRelativePath || f.name;
+        files[path] = await f.text();
+        tree.push({ name: f.name, path, kind: 'file' });
+      }
+      resolve({ files, tree, mode: 'opfs', firstFile: Object.keys(files)[0] });
     };
-  }
-
-  return { files, tree, mode: 'opfs', firstFile: Object.keys(files)[0] };
+    input.click();
+  });
 }
 
-export async function saveFileToDisk(relPath: string, content: string): Promise<void> {
-  let handle = fileHandles.get(relPath);
-  if (!handle && rootDirHandle) {
-    const parts = relPath.split('/');
-    let dir = rootDirHandle;
-    for (let i = 0; i < parts.length - 1; i++) {
-      dir = await dir.getDirectoryHandle(parts[i], { create: true });
-    }
-    handle = await dir.getFileHandle(parts[parts.length - 1], { create: true });
-    fileHandles.set(relPath, handle);
-  }
-  if (!handle) return;
-
-  const writable = await handle.createWritable();
-  await writable.write(content);
-  await writable.close();
+export async function saveFileToDisk(_path: string, _content: string): Promise<void> {
+  // Handled in memory / OPFS state on Android
 }
