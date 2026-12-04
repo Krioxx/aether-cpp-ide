@@ -122,7 +122,7 @@ public class CppEnginePlugin extends Plugin {
                 }
 
                 bin.setExecutable(true);
-                ProcessBuilder runPb = new ProcessBuilder(bin.getAbsolutePath());
+                ProcessBuilder runPb = new ProcessBuilder("/system/bin/linker64", bin.getAbsolutePath());
                 runPb.directory(dir);
                 runPb.environment().put("LD_LIBRARY_PATH", ldPath);
                 runPb.redirectErrorStream(true);
