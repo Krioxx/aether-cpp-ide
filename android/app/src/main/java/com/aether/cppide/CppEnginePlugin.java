@@ -51,37 +51,25 @@ public class CppEnginePlugin extends Plugin {
                 String nativeDir = getContext().getApplicationInfo().nativeLibraryDir;
                 File clangBin = new File(nativeDir, "libclang.so");
 
-                if (!clangBin.exists()) {
-                    ret.put("exitCode", 1);
-                    ret.put("output", "[MISSING] libclang.so not found in " + nativeDir);
-                    call.resolve(ret);
-                    return;
-                }
+                String shellCmd =
+                    "export LD_LIBRARY_PATH=" + nativeDir + ":$LD_LIBRARY_PATH; " +
+                    "echo '=== CLANG VERSION ==='; " +
+                    clangBin.getAbsolutePath() + " --version 2>&1; " +
+                    "echo 'VER_EXIT='$?; " +
+                    "echo '=== COMPILE ==='; " +
+                    clangBin.getAbsolutePath() +
+                    " -x c++ -std=c++20 -O1" +
+                    " --sysroot=" + ndkDir.getAbsolutePath() +
+                    " -isystem " + new File(ndkDir, "include/c++/v1").getAbsolutePath() +
+                    " -isystem " + new File(ndkDir, "include").getAbsolutePath() +
+                    " -L" + nativeDir +
+                    " -L" + new File(ndkDir, "lib").getAbsolutePath() +
+                    " -fuse-ld=" + new File(nativeDir, "liblld.so").getAbsolutePath() +
+                    " -lc++_shared " +
+                    src.getAbsolutePath() + " -o " + bin.getAbsolutePath() + " 2>&1";
 
-                List<String> cmd = new ArrayList<>();
-                cmd.add(clangBin.getAbsolutePath());
-                cmd.add("-x");
-                cmd.add("c++");
-                cmd.add("-std=c++20");
-                cmd.add("-O1");
-                cmd.add("--sysroot=" + ndkDir.getAbsolutePath());
-                cmd.add("-isystem");
-                cmd.add(new File(ndkDir, "include/c++/v1").getAbsolutePath());
-                cmd.add("-isystem");
-                cmd.add(new File(ndkDir, "include").getAbsolutePath());
-                cmd.add("-L" + nativeDir);
-                cmd.add("-L" + new File(ndkDir, "lib").getAbsolutePath());
-                cmd.add("-fuse-ld=" + new File(nativeDir, "liblld.so").getAbsolutePath());
-                cmd.add("-lc++_shared");
-                cmd.add(src.getAbsolutePath());
-                cmd.add("-o");
-                cmd.add(bin.getAbsolutePath());
-
-                ProcessBuilder compPb = new ProcessBuilder(cmd);
+                ProcessBuilder compPb = new ProcessBuilder("/system/bin/sh", "-c", shellCmd);
                 compPb.directory(dir);
-                Map<String, String> env = compPb.environment();
-                env.put("LD_LIBRARY_PATH", nativeDir);
-                env.put("PATH", nativeDir + ":" + env.get("PATH"));
                 compPb.redirectErrorStream(true);
 
                 Process compProc = compPb.start();
@@ -93,7 +81,7 @@ public class CppEnginePlugin extends Plugin {
                 int compExit = compProc.waitFor();
                 if (compExit != 0) {
                     ret.put("exitCode", compExit);
-                    ret.put("output", out.toString().isEmpty() ? "[COMPILE FAILED] exit " + compExit : out.toString());
+                    ret.put("output", out.toString() + "\n[COMPILE EXIT] " + compExit);
                     call.resolve(ret);
                     return;
                 }
