@@ -15,11 +15,13 @@ public class CppEnginePlugin extends Plugin {
     private void copyAssetsDir(AssetManager am, String assetPath, File outDir) throws IOException {
         String[] list = am.list(assetPath);
         if (list == null || list.length == 0) {
+            File parent = outDir.getParentFile();
+            if (parent != null && !parent.exists()) parent.mkdirs();
             try (InputStream in = am.open(assetPath); OutputStream out = new FileOutputStream(outDir)) {
                 byte[] buf = new byte[8192];
                 int r;
                 while ((r = in.read(buf)) != -1) out.write(buf, 0, r);
-            }
+            } catch (FileNotFoundException ignored) {}
         } else {
             if (!outDir.exists()) outDir.mkdirs();
             for (String item : list) {
@@ -57,7 +59,7 @@ public class CppEnginePlugin extends Plugin {
             try {
                 File dir = getContext().getFilesDir();
                 File ndkDir = new File(dir, "ndk");
-                File marker = new File(ndkDir, ".extracted_v3");
+                File marker = new File(ndkDir, ".extracted_final");
                 if (!marker.exists()) {
                     copyAssetsDir(getContext().getAssets(), "ndk", ndkDir);
                     marker.createNewFile();
@@ -74,18 +76,30 @@ public class CppEnginePlugin extends Plugin {
                 File clangBin = new File(nativeDir, "libclang_bin.so");
                 String ldPath = linkDir.getAbsolutePath() + ":" + nativeDir;
 
+                String incRoot = new File(ndkDir, "include").getAbsolutePath();
+                String libRoot = new File(ndkDir, "lib").getAbsolutePath();
+                String resRoot = new File(ndkDir, "clang-res").getAbsolutePath();
+
                 String shellCmd =
                     "export LD_LIBRARY_PATH=" + ldPath + "; " +
                     clangBin.getAbsolutePath() +
+                    " --target=aarch64-linux-android24" +
                     " -x c++ -std=c++20 -O1" +
+                    " -resource-dir=" + resRoot +
                     " --sysroot=" + ndkDir.getAbsolutePath() +
-                    " -resource-dir=" + new File(ndkDir, "clang-res").getAbsolutePath() + " -isystem " + new File(ndkDir, "include/c++/v1").getAbsolutePath() + " -isystem " + new File(ndkDir, "clang-res/include").getAbsolutePath() +
-                    " -isystem " + new File(ndkDir, "include").getAbsolutePath() +
+                    " -isystem " + incRoot + "/c++/v1" +
+                    " -isystem " + resRoot + "/include" +
+                    " -isystem " + incRoot + "/aarch64-linux-android" +
+                    " -isystem " + incRoot +
+                    " -B" + libRoot + "/aarch64-linux-android" +
+                    " -B" + libRoot +
                     " -L" + linkDir.getAbsolutePath() +
                     " -L" + nativeDir +
-                    " -L" + new File(ndkDir, "lib").getAbsolutePath() +
+                    " -L" + libRoot + "/aarch64-linux-android" +
+                    " -L" + libRoot +
+                    " -L" + resRoot + "/lib/linux" +
                     " -fuse-ld=" + new File(nativeDir, "liblld_bin.so").getAbsolutePath() +
-                    " -lc++_shared " +
+                    " -lc++_shared -lm -ldl -lc " +
                     src.getAbsolutePath() + " -o " + bin.getAbsolutePath() + " 2>&1";
 
                 ProcessBuilder compPb = new ProcessBuilder("/system/bin/sh", "-c", shellCmd);

@@ -20,12 +20,11 @@ def fetch_bytes(url):
 BASE, data = None, None
 for m in MIRRORS:
     try:
-        print(f"Trying mirror: {m}")
         data = fetch_bytes(m + "dists/stable/main/binary-aarch64/Packages").decode("utf-8", errors="ignore")
         BASE = m
         break
-    except Exception as e:
-        print(f"Mirror failed ({m}): {e}")
+    except Exception:
+        pass
 
 if not BASE or not data:
     raise RuntimeError("All Termux mirrors failed!")
@@ -38,13 +37,8 @@ for line in data.splitlines():
     elif line.startswith("Filename: ") and cur_pkg:
         pkg_map[cur_pkg] = line.split(": ", 1)[1].strip()
     elif line.startswith("Depends: ") and cur_pkg:
-        deps = []
-        for part in line.split(": ", 1)[1].split(","):
-            name = part.split("|")[0].strip()
-            name = re.sub(r"\s*\(.*?\)", "", name).strip()
-            if name:
-                deps.append(name)
-        dep_map[cur_pkg] = deps
+        deps = [re.sub(r"\s*\(.*?\)", "", p.split("|")[0]).strip() for p in line.split(": ", 1)[1].split(",")]
+        dep_map[cur_pkg] = [d for d in deps if d]
 
 to_fetch, seen, q = [], set(), deque(ROOT_PKGS)
 while q:
@@ -57,12 +51,10 @@ while q:
         if d not in seen:
             q.append(d)
 
-print(f"Resolved {len(to_fetch)} packages: {to_fetch}")
 for p in to_fetch:
-    url = BASE + pkg_map[p]
     out = f"/tmp/tmx-debs/{p}.deb"
     with open(out, "wb") as f:
-        f.write(fetch_bytes(url))
+        f.write(fetch_bytes(BASE + pkg_map[p]))
     subprocess.run(["dpkg-deb", "-x", out, "/tmp/tmx-root"], check=True)
 
 jni_dir = "android/app/src/main/jniLibs/arm64-v8a"
@@ -112,17 +104,23 @@ with open(os.path.join(ndk_dir, "symlinks.txt"), "w") as sf:
 if os.path.isdir(inc_dir):
     shutil.copytree(inc_dir, os.path.join(ndk_dir, "include"), dirs_exist_ok=True)
 
+# Preserve nested crt*.o and *.a files (including aarch64-linux-android/)
 if os.path.isdir(lib_dir):
-    os.makedirs(os.path.join(ndk_dir, "lib"), exist_ok=True)
-    for f in os.listdir(lib_dir):
-        if f.endswith((".o", ".a")):
-            shutil.copy2(os.path.join(lib_dir, f), os.path.join(ndk_dir, "lib", f))
+    for root, dirs, files in os.walk(lib_dir):
+        if "clang" in root.split(os.sep):
+            continue
+        rel = os.path.relpath(root, lib_dir)
+        out_sub = os.path.join(ndk_dir, "lib", rel) if rel != "." else os.path.join(ndk_dir, "lib")
+        for f in files:
+            if f.endswith((".o", ".a")):
+                os.makedirs(out_sub, exist_ok=True)
+                shutil.copy2(os.path.join(root, f), os.path.join(out_sub, f))
 
+# Copy Clang resource-dir (builtin headers + libclang_rt.builtins)
 clang_lib_root = os.path.join(lib_dir, "clang")
 if os.path.isdir(clang_lib_root):
     for ver in sorted(os.listdir(clang_lib_root), reverse=True):
         ver_path = os.path.join(clang_lib_root, ver)
         if os.path.isdir(ver_path):
             shutil.copytree(ver_path, os.path.join(ndk_dir, "clang-res"), dirs_exist_ok=True)
-            print(f"Copied clang resource dir: {ver_path}")
             break
