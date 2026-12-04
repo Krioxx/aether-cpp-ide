@@ -1,4 +1,5 @@
-import os, urllib.request, subprocess, shutil
+import os, re, urllib.request, subprocess, shutil
+from collections import deque
 
 MIRRORS = [
     "https://packages-cf.termux.dev/apt/termux-main/",
@@ -6,7 +7,7 @@ MIRRORS = [
     "https://grimler.se/termux/termux-main/",
 ]
 HEADERS = {"User-Agent": "Debian APT-HTTP/1.3 (2.6.1) non-interactive"}
-PKGS = ["clang", "lld", "libllvm", "libc++", "ndk-sysroot", "libcompiler-rt", "zlib", "zstd", "libxml2", "libffi"]
+ROOT_PKGS = ["clang", "lld", "libllvm", "libc++", "ndk-sysroot", "libcompiler-rt"]
 
 os.makedirs("/tmp/tmx-debs", exist_ok=True)
 os.makedirs("/tmp/tmx-root", exist_ok=True)
@@ -16,8 +17,7 @@ def fetch_bytes(url):
     with urllib.request.urlopen(req, timeout=30) as resp:
         return resp.read()
 
-BASE = None
-data = None
+BASE, data = None, None
 for m in MIRRORS:
     try:
         print(f"Trying mirror: {m}")
@@ -30,24 +30,44 @@ for m in MIRRORS:
 if not BASE or not data:
     raise RuntimeError("All Termux mirrors failed!")
 
-pkg_map = {}
+pkg_map, dep_map = {}, {}
 cur_pkg = None
 for line in data.splitlines():
     if line.startswith("Package: "):
         cur_pkg = line.split(": ", 1)[1].strip()
     elif line.startswith("Filename: ") and cur_pkg:
         pkg_map[cur_pkg] = line.split(": ", 1)[1].strip()
+    elif line.startswith("Depends: ") and cur_pkg:
+        deps = []
+        for part in line.split(": ", 1)[1].split(","):
+            name = part.split("|")[0].strip()
+            name = re.sub(r"\s*\(.*?\)", "", name).strip()
+            if name:
+                deps.append(name)
+        dep_map[cur_pkg] = deps
 
-for p in PKGS:
-    if p in pkg_map:
-        url = BASE + pkg_map[p]
-        out = f"/tmp/tmx-debs/{p}.deb"
-        print(f"Fetching {p} -> {url}")
-        with open(out, "wb") as f:
-            f.write(fetch_bytes(url))
-        subprocess.run(["dpkg-deb", "-x", out, "/tmp/tmx-root"], check=True)
-    else:
-        print(f"[WARN] {p} not found in index")
+# Resolve ALL transitive dependencies automatically
+to_fetch = []
+seen = set()
+q = deque(ROOT_PKGS)
+while q:
+    p = q.popleft()
+    if p in seen or p not in pkg_map:
+        continue
+    seen.add(p)
+    to_fetch.append(p)
+    for d in dep_map.get(p, []):
+        if d not in seen:
+            q.append(d)
+
+print(f"Resolved {len(to_fetch)} packages: {to_fetch}")
+for p in to_fetch:
+    url = BASE + pkg_map[p]
+    out = f"/tmp/tmx-debs/{p}.deb"
+    print(f"Fetching {p}...")
+    with open(out, "wb") as f:
+        f.write(fetch_bytes(url))
+    subprocess.run(["dpkg-deb", "-x", out, "/tmp/tmx-root"], check=True)
 
 jni_dir = "android/app/src/main/jniLibs/arm64-v8a"
 ndk_dir = "android/app/src/main/assets/ndk"
