@@ -50,6 +50,57 @@ public class CppEnginePlugin extends Plugin {
         } catch (IOException ignored) {}
     }
 
+    
+    @PluginMethod
+    public void checkSyntax(PluginCall call) {
+        final String code = call.getString("code", "");
+        new Thread(() -> {
+            JSObject ret = new JSObject();
+            try {
+                File dir = getContext().getFilesDir();
+                File ndkDir = new File(dir, "ndk");
+                String nativeDir = getContext().getApplicationInfo().nativeLibraryDir;
+                File linkDir = new File(dir, "liblinks");
+                File clangBin = new File(nativeDir, "libclang_bin.so");
+                if (!clangBin.exists() || !new File(ndkDir, ".extracted_final").exists()) {
+                    ret.put("output", "");
+                    call.resolve(ret);
+                    return;
+                }
+                File src = new File(dir, "lint_tmp.cpp");
+                try (FileWriter fw = new FileWriter(src)) { fw.write(code); }
+                String ldPath = linkDir.getAbsolutePath() + ":" + nativeDir;
+                String incRoot = new File(ndkDir, "include").getAbsolutePath();
+                String resRoot = new File(ndkDir, "clang-res").getAbsolutePath();
+                File pchOut = new File(dir, "pch.hpp.pch");
+                String pchFlag = pchOut.exists() ? (" -include-pch " + pchOut.getAbsolutePath()) : "";
+                String cmd =
+                    "export LD_LIBRARY_PATH=" + ldPath + "; " +
+                    clangBin.getAbsolutePath() +
+                    " --target=aarch64-linux-android24 -std=c++20 -fsyntax-only -fno-color-diagnostics" +
+                    " -resource-dir=" + resRoot +
+                    " --sysroot=" + ndkDir.getAbsolutePath() +
+                    " -isystem " + incRoot + "/c++/v1" +
+                    " -isystem " + resRoot + "/include" +
+                    " -isystem " + incRoot + "/aarch64-linux-android" +
+                    " -isystem " + incRoot + pchFlag +
+                    " -x c++ " + src.getAbsolutePath() + " 2>&1";
+                Process proc = new ProcessBuilder("/system/bin/sh", "-c", cmd).directory(dir).redirectErrorStream(true).start();
+                StringBuilder out = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+                    String line;
+                    while ((line = br.readLine()) != null) out.append(line).append("\n");
+                }
+                proc.waitFor();
+                ret.put("output", out.toString());
+                call.resolve(ret);
+            } catch (Throwable t) {
+                ret.put("output", "");
+                call.resolve(ret);
+            }
+        }).start();
+    }
+
     @PluginMethod
     public void compileAndRun(PluginCall call) {
         final String code = call.getString("code", "");
