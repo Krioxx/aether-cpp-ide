@@ -37,9 +37,9 @@ jobs:
           cp -r /tmp/cppide/* android/app/src/main/java/com/aether/cppide/ 2>/dev/null || true
           npx cap sync android
 
-      - name: Enable extractNativeLibs for Android 10+
+      - name: Enable Legacy JNI Packaging for Android 10+
         run: |
-          sed -i 's/<application/<application android:extractNativeLibs="true"/g' android/app/src/main/AndroidManifest.xml
+          echo -e '\nandroid { packaging { jniLibs { useLegacyPackaging = true } } }' >> android/app/build.gradle
 
       - name: Compile Debug APK
         run: |
