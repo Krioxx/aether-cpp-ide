@@ -43,16 +43,16 @@ jobs:
           sudo dpkg --add-architecture arm64
           sudo apt-get update
           cd /tmp/arm64-pkgs
-          apt-get download clang:arm64 lld:arm64 libstdc++-14-dev:arm64 libc6-dev:arm64 || apt-get download clang:arm64 lld:arm64 || true
+          apt-get download clang-21:arm64 lld-21:arm64 clang:arm64 lld:arm64 libstdc++-14-dev:arm64 libc6-dev:arm64 || true
+          ls -lh /tmp/arm64-pkgs
           for deb in /tmp/arm64-pkgs/*.deb; do
-            [ -f "$deb" ] && dpkg-deb -x "$deb" /tmp/arm64-root
+            [ -f "$deb" ] && dpkg-deb -x "$deb" /tmp/arm64-root || true
           done
           cd "$GITHUB_WORKSPACE"
           find /tmp/arm64-root -xtype l -delete 2>/dev/null || true
-          CLANG_ELF=$(find /tmp/arm64-root -name "clang-[0-9]*" -type f 2>/dev/null | head -n 1)
+          CLANG_ELF=$(find /tmp/arm64-root -name "clang-21*" -type f 2>/dev/null | head -n 1)
           [ -z "$CLANG_ELF" ] && CLANG_ELF=$(find /tmp/arm64-root -name "*clang*" -type f 2>/dev/null | head -n 1)
-          LLD_ELF=$(find /tmp/arm64-root -name "ld.lld-[0-9]*" -type f 2>/dev/null | head -n 1)
-          [ -z "$LLD_ELF" ] && LLD_ELF=$(find /tmp/arm64-root -name "*lld*" -type f 2>/dev/null | head -n 1)
+          LLD_ELF=$(find /tmp/arm64-root -name "lld*" -type f 2>/dev/null | head -n 1)
           echo "CLANG_ELF=$CLANG_ELF"
           echo "LLD_ELF=$LLD_ELF"
           if [ -n "$CLANG_ELF" ] && [ -f "$CLANG_ELF" ]; then
@@ -63,7 +63,7 @@ jobs:
             cp "$LLD_ELF" android/app/src/main/jniLibs/arm64-v8a/liblld.so
             chmod +x android/app/src/main/jniLibs/arm64-v8a/liblld.so
           fi
-          find /tmp/arm64-root -name "*.so*" -type f -exec cp {} android/app/src/main/jniLibs/arm64-v8a/ \; 2>/dev/null || true
+          find /tmp/arm64-root -name "lib*.so*" -type f -exec cp {} android/app/src/main/jniLibs/arm64-v8a/ \; 2>/dev/null || true
           find /tmp/arm64-root/usr/include -maxdepth 2 -type d -exec cp -r {} android/app/src/main/assets/ndk/ \; 2>/dev/null || true
           ls -lh android/app/src/main/jniLibs/arm64-v8a/ | head -n 30
           file android/app/src/main/jniLibs/arm64-v8a/libclang.so android/app/src/main/jniLibs/arm64-v8a/liblld.so 2>/dev/null || true
