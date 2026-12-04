@@ -34,39 +34,14 @@ jobs:
           rm -rf android
           npx cap add android
           mkdir -p android/app/src/main/java/com/aether/cppide
-          cp -r /tmp/cppide/* android/app/src/main/java/com/aether/cppide/ 2>/dev/null || true
+          cp -r /tmp/cppide/* android/app/src/main/java/com/aether/cppide/
           npx cap sync android
 
-      - name: Fetch Real ARM64 (aarch64) Clang & LLD Packages
+      - name: Fetch Real Android Bionic ARM64 Clang & Sysroot (Termux)
         run: |
-          mkdir -p /tmp/arm64-pkgs /tmp/arm64-root android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/ndk
-          sudo dpkg --add-architecture arm64
-          sudo apt-get update
-          cd /tmp/arm64-pkgs
-          apt-get download clang-21:arm64 lld-21:arm64 clang:arm64 lld:arm64 libstdc++-14-dev:arm64 libc6-dev:arm64 || true
-          ls -lh /tmp/arm64-pkgs
-          for deb in /tmp/arm64-pkgs/*.deb; do
-            [ -f "$deb" ] && dpkg-deb -x "$deb" /tmp/arm64-root || true
-          done
-          cd "$GITHUB_WORKSPACE"
-          find /tmp/arm64-root -xtype l -delete 2>/dev/null || true
-          CLANG_ELF=$(find /tmp/arm64-root -name "clang-21*" -type f 2>/dev/null | head -n 1)
-          [ -z "$CLANG_ELF" ] && CLANG_ELF=$(find /tmp/arm64-root -name "*clang*" -type f 2>/dev/null | head -n 1)
-          LLD_ELF=$(find /tmp/arm64-root -name "lld*" -type f 2>/dev/null | head -n 1)
-          echo "CLANG_ELF=$CLANG_ELF"
-          echo "LLD_ELF=$LLD_ELF"
-          if [ -n "$CLANG_ELF" ] && [ -f "$CLANG_ELF" ]; then
-            cp "$CLANG_ELF" android/app/src/main/jniLibs/arm64-v8a/libclang.so
-            chmod +x android/app/src/main/jniLibs/arm64-v8a/libclang.so
-          fi
-          if [ -n "$LLD_ELF" ] && [ -f "$LLD_ELF" ]; then
-            cp "$LLD_ELF" android/app/src/main/jniLibs/arm64-v8a/liblld.so
-            chmod +x android/app/src/main/jniLibs/arm64-v8a/liblld.so
-          fi
-          find /tmp/arm64-root -name "lib*.so*" -type f -exec cp {} android/app/src/main/jniLibs/arm64-v8a/ \; 2>/dev/null || true
-          find /tmp/arm64-root/usr/include -maxdepth 2 -type d -exec cp -r {} android/app/src/main/assets/ndk/ \; 2>/dev/null || true
+          python3 scripts/fetch-termux-clang.py
           ls -lh android/app/src/main/jniLibs/arm64-v8a/ | head -n 30
-          file android/app/src/main/jniLibs/arm64-v8a/libclang.so android/app/src/main/jniLibs/arm64-v8a/liblld.so 2>/dev/null || true
+          file android/app/src/main/jniLibs/arm64-v8a/libclang.so android/app/src/main/jniLibs/arm64-v8a/liblld.so
 
       - name: Enable Legacy JNI Packaging for Android 10+
         run: |
