@@ -1,14 +1,34 @@
 import os, urllib.request, subprocess, shutil
 
-BASE = "https://packages-cf.termux.dev/apt/termux-main/"
-INDEX_URL = BASE + "dists/stable/main/binary-aarch64/Packages"
+MIRRORS = [
+    "https://packages-cf.termux.dev/apt/termux-main/",
+    "https://packages.termux.dev/apt/termux-main/",
+    "https://grimler.se/termux/termux-main/",
+]
+HEADERS = {"User-Agent": "Debian APT-HTTP/1.3 (2.6.1) non-interactive"}
 PKGS = ["clang", "lld", "libllvm", "libc++", "ndk-sysroot", "libcompiler-rt", "zlib", "zstd", "libxml2", "libffi"]
 
 os.makedirs("/tmp/tmx-debs", exist_ok=True)
 os.makedirs("/tmp/tmx-root", exist_ok=True)
 
-print("Downloading Termux aarch64 Packages index...")
-data = urllib.request.urlopen(INDEX_URL).read().decode("utf-8", errors="ignore")
+def fetch_bytes(url):
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read()
+
+BASE = None
+data = None
+for m in MIRRORS:
+    try:
+        print(f"Trying mirror: {m}")
+        data = fetch_bytes(m + "dists/stable/main/binary-aarch64/Packages").decode("utf-8", errors="ignore")
+        BASE = m
+        break
+    except Exception as e:
+        print(f"Mirror failed ({m}): {e}")
+
+if not BASE or not data:
+    raise RuntimeError("All Termux mirrors failed!")
 
 pkg_map = {}
 cur_pkg = None
@@ -23,7 +43,8 @@ for p in PKGS:
         url = BASE + pkg_map[p]
         out = f"/tmp/tmx-debs/{p}.deb"
         print(f"Fetching {p} -> {url}")
-        urllib.request.urlretrieve(url, out)
+        with open(out, "wb") as f:
+            f.write(fetch_bytes(url))
         subprocess.run(["dpkg-deb", "-x", out, "/tmp/tmx-root"], check=True)
     else:
         print(f"[WARN] {p} not found in index")
@@ -45,7 +66,7 @@ def copy_real(src, dst):
         os.chmod(dst, 0o755)
         print(f"Copied {real} -> {dst}")
 
-for name in ["clang-20", "clang-19", "clang-21", "clang++", "clang"]:
+for name in ["clang-21", "clang-20", "clang-19", "clang++", "clang"]:
     p = os.path.join(bin_dir, name)
     if os.path.exists(p):
         copy_real(p, os.path.join(jni_dir, "libclang.so"))
