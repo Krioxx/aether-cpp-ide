@@ -69,13 +69,13 @@ def copy_real(src, dst):
 for name in ["clang-21", "clang-20", "clang-19", "clang++", "clang"]:
     p = os.path.join(bin_dir, name)
     if os.path.exists(p):
-        copy_real(p, os.path.join(jni_dir, "libclang.so"))
+        copy_real(p, os.path.join(jni_dir, "libclang_bin.so"))
         break
 
 for name in ["lld", "ld.lld"]:
     p = os.path.join(bin_dir, name)
     if os.path.exists(p):
-        copy_real(p, os.path.join(jni_dir, "liblld.so"))
+        copy_real(p, os.path.join(jni_dir, "liblld_bin.so"))
         break
 
 if os.path.isdir(lib_dir):

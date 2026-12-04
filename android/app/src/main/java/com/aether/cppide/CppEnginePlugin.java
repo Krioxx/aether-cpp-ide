@@ -49,7 +49,7 @@ public class CppEnginePlugin extends Plugin {
                 try (FileWriter fw = new FileWriter(src)) { fw.write(code); }
 
                 String nativeDir = getContext().getApplicationInfo().nativeLibraryDir;
-                File clangBin = new File(nativeDir, "libclang.so");
+                File clangBin = new File(nativeDir, "libclang_bin.so");
 
                 String shellCmd =
                     "export LD_LIBRARY_PATH=" + nativeDir + ":$LD_LIBRARY_PATH; " +
@@ -64,7 +64,7 @@ public class CppEnginePlugin extends Plugin {
                     " -isystem " + new File(ndkDir, "include").getAbsolutePath() +
                     " -L" + nativeDir +
                     " -L" + new File(ndkDir, "lib").getAbsolutePath() +
-                    " -fuse-ld=" + new File(nativeDir, "liblld.so").getAbsolutePath() +
+                    " -fuse-ld=" + new File(nativeDir, "liblld_bin.so").getAbsolutePath() +
                     " -lc++_shared " +
                     src.getAbsolutePath() + " -o " + bin.getAbsolutePath() + " 2>&1";
 
