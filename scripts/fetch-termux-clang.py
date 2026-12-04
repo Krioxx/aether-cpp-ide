@@ -117,3 +117,12 @@ if os.path.isdir(lib_dir):
     for f in os.listdir(lib_dir):
         if f.endswith((".o", ".a")):
             shutil.copy2(os.path.join(lib_dir, f), os.path.join(ndk_dir, "lib", f))
+
+clang_lib_root = os.path.join(lib_dir, "clang")
+if os.path.isdir(clang_lib_root):
+    for ver in sorted(os.listdir(clang_lib_root), reverse=True):
+        ver_path = os.path.join(clang_lib_root, ver)
+        if os.path.isdir(ver_path):
+            shutil.copytree(ver_path, os.path.join(ndk_dir, "clang-res"), dirs_exist_ok=True)
+            print(f"Copied clang resource dir: {ver_path}")
+            break

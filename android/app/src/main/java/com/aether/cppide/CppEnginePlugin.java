@@ -57,7 +57,7 @@ public class CppEnginePlugin extends Plugin {
             try {
                 File dir = getContext().getFilesDir();
                 File ndkDir = new File(dir, "ndk");
-                File marker = new File(ndkDir, ".extracted_v2");
+                File marker = new File(ndkDir, ".extracted_v3");
                 if (!marker.exists()) {
                     copyAssetsDir(getContext().getAssets(), "ndk", ndkDir);
                     marker.createNewFile();
@@ -79,7 +79,7 @@ public class CppEnginePlugin extends Plugin {
                     clangBin.getAbsolutePath() +
                     " -x c++ -std=c++20 -O1" +
                     " --sysroot=" + ndkDir.getAbsolutePath() +
-                    " -isystem " + new File(ndkDir, "include/c++/v1").getAbsolutePath() +
+                    " -resource-dir=" + new File(ndkDir, "clang-res").getAbsolutePath() + " -isystem " + new File(ndkDir, "include/c++/v1").getAbsolutePath() + " -isystem " + new File(ndkDir, "clang-res/include").getAbsolutePath() +
                     " -isystem " + new File(ndkDir, "include").getAbsolutePath() +
                     " -L" + linkDir.getAbsolutePath() +
                     " -L" + nativeDir +
