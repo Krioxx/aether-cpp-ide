@@ -95,3 +95,19 @@ if os.path.isdir(lib_dir):
     for f in os.listdir(lib_dir):
         if f.endswith((".o", ".a")):
             shutil.copy2(os.path.join(lib_dir, f), os.path.join(ndk_dir, "lib", f))
+
+print("Patching versioned .so.X DT_NEEDED entries with patchelf...")
+for fname in os.listdir(jni_dir):
+    fpath = os.path.join(jni_dir, fname)
+    if not os.path.isfile(fpath):
+        continue
+    res = subprocess.run(["patchelf", "--print-needed", fpath], capture_output=True, text=True)
+    if res.returncode != 0:
+        continue
+    for needed in res.stdout.splitlines():
+        needed = needed.strip()
+        if ".so." in needed:
+            base = needed.split(".so.")[0] + ".so"
+            if os.path.exists(os.path.join(jni_dir, base)):
+                subprocess.run(["patchelf", "--replace-needed", needed, base, fpath], check=False)
+                print(f"Patched {fname}: {needed} -> {base}")
