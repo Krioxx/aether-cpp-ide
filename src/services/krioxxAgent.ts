@@ -21,7 +21,7 @@ const DEFAULT_GROQ_KEY = '';
 const STORAGE_KEY = 'aether-groq-key';
 
 export function getGroqApiKey(): string {
-const DEFAULT_GROQ_KEY = '';
+  return (localStorage.getItem(STORAGE_KEY) || DEFAULT_GROQ_KEY).trim();
 }
 
 export function setGroqApiKey(key: string) {
