@@ -122,7 +122,7 @@ export const KrioxxSidebar: React.FC<Props> = ({
       ]);
     } catch (err: any) {
       setEdgeGlow(false);
-      setOrbStatus('ERROR');
+      setOrbStatus('ERROR'); if (String(err?.message).includes('401')) setShowKeyBox(true);
       setMessages((prev) => [
         ...prev,
         {

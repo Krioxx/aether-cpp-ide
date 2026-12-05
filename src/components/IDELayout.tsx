@@ -129,14 +129,24 @@ export const IDELayout: React.FC = () => {
 
   const handleRun = async () => {
     if (isNativeApk()) {
-      setIsRunning(true); setTermMini(false); termRef.current?.clear();
+      setIsRunning(true); setTermMini(false); setBottomTab('console'); termRef.current?.clear();
       try {
-        const out = await runNativeCpp(files[activeFile] ?? "");
-        termRef.current?.write(out.replace(/\n/g, "\r\n") + "\r\n");
+        const res = await CppEngine.compileAndRun({
+          code: files[activeFile] ?? "",
+          activeFile,
+          files
+        });
+        if (!res.started) {
+          termRef.current?.write((res.output || '').replace(/\n/g, "\r\n"));
+          setIsRunning(false);
+          termRef.current?.setAwaitingInput(false);
+        } else {
+          termRef.current?.setAwaitingInput(true);
+        }
       } catch (e: any) {
         termRef.current?.write("\x1b[31m[APK ERR] " + e.message + "\x1b[0m\r\n");
+        setIsRunning(false);
       }
-      setIsRunning(false);
       return;
     }
     if (wsRef.current === null || isReady === false || isRunning) return;

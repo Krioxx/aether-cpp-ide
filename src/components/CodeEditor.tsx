@@ -33,7 +33,7 @@ const pitchBlack = EditorView.theme({
   ".cm-tooltip": { backgroundColor: "#09090b", border: "1px solid #27272a", color: "#e4e4e7" }
 }, { dark: true });
 
-const THEME_MAP: Record<ThemeName, any> = { tokyoNight, oneDark, dracula, gruvbox: gruvboxDark, pitchBlack };
+const THEME_MAP: Record<ThemeName, any> = { tokyoNight, oneDark, dracula, gruvbox: gruvboxDark, pitchBlack: [tokyoNight, pitchBlack] };
 
 const BUILTIN_SNIPPETS: Completion[] = [
   snippetCompletion('#include <iostream>\n\nint main() {\n    ${1}\n    return 0;\n}', { label: 'main', detail: 'main()', type: 'snippet' }),
