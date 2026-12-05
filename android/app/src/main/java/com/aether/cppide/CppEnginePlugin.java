@@ -124,8 +124,7 @@ public class CppEnginePlugin extends Plugin {
             new ProcessBuilder("/system/bin/sh", "-c", pchCmd).directory(dir).start().waitFor();
         }
         return baseFlags + (pchOut.exists() ? (" -include-pch " + pchOut.getAbsolutePath()) : "");
-    }
-
+    
     @PluginMethod
     public void pickFolder(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
