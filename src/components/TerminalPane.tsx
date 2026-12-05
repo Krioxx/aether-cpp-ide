@@ -39,9 +39,9 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(({ onSubmitLine },
     const term = new Terminal({
       cursorBlink: true,
       fontSize: 13,
-      fontFamily: '"JetBrains Mono", monospace',
+      fontFamily: '"Courier Prime", "Courier New", Courier, monospace',
       theme: {
-        background: '#15161e',
+        background: '#000000',
         foreground: '#c0caf5',
         cursor: '#7aa2f7',
         red: '#f7768e',

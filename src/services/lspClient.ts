@@ -2,7 +2,7 @@ import { registerPlugin } from '@capacitor/core';
 import type { CompilerError } from '../components/CodeEditor';
 
 interface CppEngineNative {
-  checkSyntax(opts: { code: string }): Promise<{ output: string }>;
+  checkSyntax(opts: { code: string; activeFile: string; files: Record<string, string> }): Promise<{ output: string }>;
 }
 
 const CppEngine = registerPlugin<CppEngineNative>('CppEngine');
@@ -92,10 +92,17 @@ const KEYWORD_ITEMS: { label: string; detail: string; kind: number }[] = [
 class NativeCppLspClient {
   private diagListeners = new Set<DiagListener>();
   private currentText = '';
+  private workspaceFiles: Record<string, string> = {};
+  private activeFile = 'main.cpp';
   private lintTimer: any = null;
   private linting = false;
 
   connect() {}
+
+  syncWorkspace(files: Record<string, string>, activeFile: string) {
+    this.workspaceFiles = files;
+    this.activeFile = activeFile;
+  }
 
   syncDocument(text: string) {
     this.currentText = text;
@@ -107,9 +114,10 @@ class NativeCppLspClient {
     if (this.linting || !this.currentText.trim()) return;
     this.linting = true;
     try {
-      const res = await CppEngine.checkSyntax({ code: this.currentText });
+      const res = await CppEngine.checkSyntax({ code: this.currentText, activeFile: this.activeFile, files: { ...this.workspaceFiles, [this.activeFile]: this.currentText } });
       const diags: CompilerError[] = [];
-      const regex = /lint_tmp\.cpp:(\d+):(\d+):\s*(fatal error|error|warning):\s*(.+)/g;
+      const esc = this.activeFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const regex = new RegExp(esc + ":(\\d+):(\\d+):\\s*(fatal error|error|warning):\\s*(.+)", "g");
       let m: RegExpExecArray | null;
       while ((m = regex.exec(res?.output || '')) !== null) {
         diags.push({

@@ -8,8 +8,11 @@ import { TerminalPane, type TerminalHandle } from './TerminalPane';
 import { ShellPane } from './ShellPane';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { SettingsModal, type EditorSettings } from './SettingsModal';
+import { KrioxxSidebar, type KrioxxViewMode } from './KrioxxSidebar';
+import type { KrioxxFileOp } from '../services/krioxxAgent';
 import { openWorkspaceDirectory, saveFileToDisk } from '../services/fsService';
-import { isNativeApk, runNativeCpp } from '../services/nativeRunner';
+import { CppEngine, isNativeApk } from '../services/nativeRunner';
+import { lspClient } from '../services/lspClient';
 
 const KEYS = [
   { label: '{', insert: '{' }, { label: '}', insert: '}' }, { label: '(', insert: '(' }, { label: ')', insert: ')' },
@@ -43,6 +46,7 @@ export const IDELayout: React.FC = () => {
   const [bottomTab, setBottomTab] = useState<"console" | "shell">("console");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [krioxxMode, setKrioxxMode] = useState<KrioxxViewMode>('closed');
   const [settings, setSettings] = useState<EditorSettings>(() => {
     try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('aether-settings') || '{}') }; } catch { return DEFAULT_SETTINGS; }
   });
@@ -59,6 +63,30 @@ export const IDELayout: React.FC = () => {
 
   useEffect(() => { localStorage.setItem('aether-snip', JSON.stringify(snippets)); }, [snippets]);
   useEffect(() => { localStorage.setItem('aether-settings', JSON.stringify(settings)); }, [settings]);
+
+  useEffect(() => {
+    lspClient.syncWorkspace(files, activeFile);
+  }, [files, activeFile]);
+
+  useEffect(() => {
+    if (!isNativeApk()) return;
+    let outSub: any, doneSub: any;
+    (async () => {
+      outSub = await CppEngine.addListener('procOutput', ({ text }) => {
+        termRef.current?.write(text.replace(/\n/g, '\r\n'));
+        termRef.current?.setAwaitingInput(true);
+      });
+      doneSub = await CppEngine.addListener('procDone', ({ exitCode }) => {
+        setIsRunning(false);
+        termRef.current?.setAwaitingInput(false);
+        termRef.current?.write(`\r\n\x1b[90m[EXIT ${exitCode}]\x1b[0m\r\n`);
+      });
+    })();
+    return () => {
+      outSub?.remove?.();
+      doneSub?.remove?.();
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -90,6 +118,11 @@ export const IDELayout: React.FC = () => {
   }, [files, activeFile, settings.autoSave]);
 
   const onTermInput = useCallback((line: string) => {
+    if (isNativeApk()) {
+      CppEngine.sendStdin({ line }).catch(() => {});
+      setTimeout(() => termRef.current?.setAwaitingInput(true), 10);
+      return;
+    }
     wsRef.current?.send(JSON.stringify({ type: 'STDIN', line }));
     setTimeout(() => termRef.current?.setAwaitingInput(true), 10);
   }, []);
@@ -112,6 +145,12 @@ export const IDELayout: React.FC = () => {
   };
 
   const handleKill = () => {
+    if (isNativeApk()) {
+      CppEngine.killProcess().catch(() => {});
+      setIsRunning(false);
+      termRef.current?.setAwaitingInput(false);
+      return;
+    }
     wsRef.current?.send(JSON.stringify({ type: 'KILL' }));
     setIsRunning(false); termRef.current?.setAwaitingInput(false);
     termRef.current?.write('\r\n\x1b[31m[KILLED]\x1b[0m\r\n');
@@ -135,14 +174,56 @@ export const IDELayout: React.FC = () => {
   };
 
   const paletteActions: PaletteAction[] = [
-    { id: 'run', label: 'Run C++ Code', shortcut: 'Run', run: handleRun },
+    { id: 'run', label: 'Run C++ Code (Fullscreen Terminal)', shortcut: 'Ctrl+J', run: () => { setTermMini(false); setTermFull(true); setBottomTab('console'); handleRun(); } },
     { id: 'set', label: 'Preferences: Open Settings & Themes', run: () => setSettingsOpen(true) },
     { id: 'side', label: 'View: Toggle File Explorer Sidebar', shortcut: 'Ctrl+B', run: () => setSidebarOpen((o) => o === false) },
     { id: 'find', label: 'Find & Replace in File', shortcut: 'Ctrl+F', run: () => openFindReplace(viewRef.current) },
     { id: 'multi', label: 'Multi-Cursor: Select Next Match', shortcut: 'Ctrl+D', run: () => multiSelectNext(viewRef.current) },
     { id: 'fmt', label: 'Format / Auto-Indent Document', run: () => formatEditorCode(viewRef.current) },
     { id: 'snip', label: 'Snippets: Create Custom C++ Snippet', run: () => setModalOpen(true) },
+    { id: 'krioxx', label: 'Toggle Krioxx AI Assistant', run: () => setKrioxxMode((m) => (m === 'closed' ? 'sidebar' : 'closed')) },
   ];
+
+  const handleBeginEditPresentation = useCallback((targetFile: string) => {
+    setSidebarOpen(false);
+    setTermFull(false);
+    setTermMini(true);
+    if (targetFile) {
+      setActiveFile(targetFile);
+      setOpenTabs((t) => (t.includes(targetFile) ? t : [...t, targetFile]));
+    }
+  }, []);
+
+  const handleApplyKrioxxOps = useCallback((ops: KrioxxFileOp[]) => {
+    let lastUpserted = "";
+    for (const op of ops) {
+      if (op.action === "upsert") {
+        const clean = op.path.replace(/^\/+/, "");
+        if (!clean) continue;
+        lastUpserted = clean;
+        const text = op.content ?? "";
+        setFiles((prev) => ({ ...prev, [clean]: text }));
+        setFileTree((prev) =>
+          prev.some((n) => n.path === clean)
+            ? prev
+            : [...prev, { name: clean.split("/").pop() || clean, path: clean, kind: "file" }]
+        );
+        setOpenTabs((t) => (t.includes(clean) ? t : [...t, clean]));
+      } else if (op.action === "delete") {
+        const clean = op.path.replace(/^\/+/, "");
+        setFiles((prev) => {
+          const cp = { ...prev };
+          delete cp[clean];
+          return cp;
+        });
+        setFileTree((prev) => prev.filter((x) => x.path !== clean));
+        setOpenTabs((t) => t.filter((x) => x !== clean));
+      }
+    }
+    if (lastUpserted) {
+      setActiveFile(lastUpserted);
+    }
+  }, []);
 
   const handleKey = (k: (typeof KEYS)[number]) => {
     const v = viewRef.current;
@@ -153,7 +234,7 @@ export const IDELayout: React.FC = () => {
   };
 
   return (
-    <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#0f1017] text-[#c0caf5] select-none">
+    <div className={`flex h-[100dvh] w-screen flex-col overflow-hidden ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#0f1017]'} text-[#c0caf5] select-none`}>
       <header className="flex h-13 shrink-0 items-center justify-between border-b border-white/10 bg-[#13141f]/85 px-2.5 backdrop-blur-md">
         <div className="flex items-center gap-2">
           <button onClick={() => setSidebarOpen((o) => o === false)} className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#7aa2f7] transition active:scale-95" title="Toggle Sidebar (Ctrl+B)"><PanelLeft size={16} /></button>
@@ -169,6 +250,17 @@ export const IDELayout: React.FC = () => {
           <button onClick={() => setModalOpen(true)} className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#bb9af7]/30 bg-[#bb9af7]/10 text-[#bb9af7]" title="Snippet"><Plus size={14} /></button>
           <button onClick={() => setSettingsOpen(true)} className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#a9b1d6]" title="Settings & Themes"><Settings size={14} /></button>
           <button onClick={async () => { try { const r = await openWorkspaceDirectory(); setFiles(r.files); setFileTree(r.tree); setStorageMode(r.mode); if (r.firstFile) openFileTab(r.firstFile); setSidebarOpen(true); } catch {} }} className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#e0af68]"><FolderOpen size={14} /></button>
+                    <button
+            onClick={() => setKrioxxMode((m) => (m === 'closed' ? 'sidebar' : 'closed'))}
+            className={`flex h-8 items-center gap-1 rounded-xl border px-2.5 font-mono text-xs font-bold transition ${
+              krioxxMode !== 'closed'
+                ? 'border-sky-400 bg-sky-400/20 text-sky-300 shadow-[0_0_14px_rgba(56,189,248,0.45)]'
+                : 'border-sky-500/30 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
+            }`}
+            title="Toggle Krioxx AI"
+          >
+            <span>Krioxx</span>
+          </button>
           {isRunning === false ? (
             <button onClick={handleRun} disabled={false} className="flex h-8 items-center gap-1 rounded-xl bg-gradient-to-r from-[#9ece6a] to-[#73daca] px-3 text-xs font-bold text-[#0f1017] disabled:opacity-40"><Play size={12} fill="currentColor" />Run</button>
           ) : (
@@ -198,7 +290,7 @@ export const IDELayout: React.FC = () => {
             {diagnostics.length > 0 && <span className="rounded-full bg-[#f7768e]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#f7768e]">{diagnostics.length} Err</span>}
           </div>
 
-          <div className={`relative min-h-0 overflow-hidden bg-[#1a1b26] ${termFull ? "hidden" : "flex-[3]"}`}>
+          <div className={`relative min-h-0 overflow-hidden ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#1a1b26]'} ${termFull ? "hidden" : "flex-[3]"}`}>
             {activeFile ? (
               <CodeEditor value={files[activeFile] ?? ''} onChange={(val) => setFiles((p) => ({ ...p, [activeFile]: val }))} onViewReady={(v) => { viewRef.current = v; }} customSnippets={snippets} diagnostics={diagnostics} settings={settings} />
             ) : (
@@ -224,13 +316,22 @@ export const IDELayout: React.FC = () => {
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} settings={settings} onChange={setSettings} />
+      <KrioxxSidebar
+        mode={krioxxMode}
+        onModeChange={setKrioxxMode}
+        files={files}
+        activeFile={activeFile}
+        pitchBlack={settings.theme === 'pitchBlack'}
+        onBeginEditPresentation={handleBeginEditPresentation}
+        onApplyOps={handleApplyKrioxxOps}
+      />
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <form onSubmit={(e) => { e.preventDefault(); if (trig.trim() === '' || body.trim() === '') return; setSnippets((p) => [...p.filter((s) => s.trigger !== trig.trim()), { trigger: trig.trim(), label: 'Custom', template: body }]); setTrig(''); setBody(''); setModalOpen(false); }} className="w-full max-w-md space-y-3 rounded-2xl border border-white/10 bg-[#16161e] p-5 font-mono text-xs shadow-2xl">
             <div className="flex items-center justify-between font-bold text-[#bb9af7]"><span>+ New C++ Snippet</span><button type="button" onClick={() => setModalOpen(false)}><X size={16} /></button></div>
-            <input required value={trig} onChange={(e) => setTrig(e.target.value)} placeholder="Trigger (e.g. dfs)" className="w-full rounded-xl border border-white/10 bg-[#0f1017] p-3 text-white outline-none" />
-            <textarea required rows={4} value={body} onChange={(e) => setBody(e.target.value)} placeholder={'void dfs(int u) {\n    ${1}\n}'} className="w-full rounded-xl border border-white/10 bg-[#0f1017] p-3 text-white outline-none" />
+            <input required value={trig} onChange={(e) => setTrig(e.target.value)} placeholder="Trigger (e.g. dfs)" className="w-full rounded-xl border border-white/10 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#0f1017]'} p-3 text-white outline-none" />
+            <textarea required rows={4} value={body} onChange={(e) => setBody(e.target.value)} placeholder={'void dfs(int u) {\n    ${1}\n}'} className="w-full rounded-xl border border-white/10 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#0f1017]'} p-3 text-white outline-none" />
             <div className="flex justify-end gap-2"><button type="button" onClick={() => setModalOpen(false)} className="rounded-xl bg-white/5 px-4 py-2">Cancel</button><button type="submit" className="rounded-xl bg-gradient-to-r from-[#bb9af7] to-[#7aa2f7] px-4 py-2 font-bold text-[#0f1017]">Save</button></div>
           </form>
         </div>

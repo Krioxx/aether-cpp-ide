@@ -1,7 +1,7 @@
 import React from 'react';
 import { X, Palette, Type, WrapText, Save } from 'lucide-react';
 
-export type ThemeName = 'tokyoNight' | 'oneDark' | 'dracula' | 'gruvbox';
+export type ThemeName = 'tokyoNight' | 'oneDark' | 'dracula' | 'gruvbox' | 'pitchBlack';
 
 export interface EditorSettings {
   theme: ThemeName;
@@ -38,6 +38,7 @@ export const SettingsModal: React.FC<Props> = ({ open, onClose, settings, onChan
               <option value="oneDark">One Dark Pro</option>
               <option value="dracula">Dracula</option>
               <option value="gruvbox">Gruvbox Dark</option>
+            <option value="pitchBlack">Pitch Black (AMOLED)</option>
             </select>
           </div>
 

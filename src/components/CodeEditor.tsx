@@ -22,7 +22,18 @@ interface Props {
   customSnippets: CustomSnippet[]; diagnostics: CompilerError[]; settings: EditorSettings;
 }
 
-const THEME_MAP: Record<ThemeName, any> = { tokyoNight, oneDark, dracula, gruvbox: gruvboxDark };
+const pitchBlack = EditorView.theme({
+  "&": { color: "#e6edf3", backgroundColor: "#000000" },
+  ".cm-content": { caretColor: "#00f5d4" },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "#00f5d4" },
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "#1f2937" },
+  ".cm-gutters": { backgroundColor: "#000000", color: "#52525b", borderRight: "1px solid #18181b" },
+  ".cm-activeLine": { backgroundColor: "#0a0a0a" },
+  ".cm-activeLineGutter": { backgroundColor: "#0a0a0a", color: "#a1a1aa" },
+  ".cm-tooltip": { backgroundColor: "#09090b", border: "1px solid #27272a", color: "#e4e4e7" }
+}, { dark: true });
+
+const THEME_MAP: Record<ThemeName, any> = { tokyoNight, oneDark, dracula, gruvbox: gruvboxDark, pitchBlack };
 
 const BUILTIN_SNIPPETS: Completion[] = [
   snippetCompletion('#include <iostream>\n\nint main() {\n    ${1}\n    return 0;\n}', { label: 'main', detail: 'main()', type: 'snippet' }),
@@ -60,7 +71,7 @@ export const CodeEditor: React.FC<Props> = ({ value, onChange, onViewReady, cust
 
   const makeFontTheme = (size: number) => EditorView.theme({
     '&': { height: '100%', fontSize: `${size}px` },
-    '.cm-scroller': { fontFamily: '"JetBrains Mono", monospace', lineHeight: '1.65', overflow: 'auto' },
+    '.cm-scroller': { fontFamily: '"Courier Prime", "Courier New", Courier, monospace', lineHeight: '1.65', overflow: 'auto' },
     '.cm-panels': { backgroundColor: '#13141f', color: '#c0caf5', borderBottom: '1px solid #292e42' },
     '.cm-textfield': { backgroundColor: '#1a1b26', border: '1px solid #3b4261', borderRadius: '6px', color: '#fff' },
     '.cm-button': { backgroundImage: 'none', backgroundColor: '#292e42', color: '#c0caf5', borderRadius: '6px', border: 'none' },
