@@ -17,11 +17,11 @@ export interface KrioxxMsg {
   model?: string;
 }
 
-const DEFAULT_GROQ_KEY = ['gsk_', 'jtgHGjSxJKacKv0a', 'CGmeWGdyb3FY4R5m', 'VagWk3lSTzw54kNfsgLn'].join('');
+const DEFAULT_GROQ_KEY = '';
 const STORAGE_KEY = 'aether-groq-key';
 
 export function getGroqApiKey(): string {
-const DEFAULT_GROQ_KEY = ['gsk_', 'jtgHGjSxJKacKv0a', 'CGmeWGdyb3FY4R5m', 'VagWk3lSTzw54kNfsgLn'].join('');
+const DEFAULT_GROQ_KEY = '';
 }
 
 export function setGroqApiKey(key: string) {
