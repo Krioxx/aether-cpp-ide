@@ -23,7 +23,8 @@ interface Props {
 }
 
 const pitchBlack = EditorView.theme({
-  "&": { color: "#e6edf3", backgroundColor: "#000000" },
+  "&": { color: "#e6edf3", backgroundColor: "#000000 !important" },
+  ".cm-scroller": { backgroundColor: "#000000 !important" },
   ".cm-content": { caretColor: "#00f5d4" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "#00f5d4" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "#1f2937" },

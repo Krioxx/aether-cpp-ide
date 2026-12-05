@@ -36,6 +36,7 @@ export async function resolveActiveGroqModel(apiKey: string): Promise<string> {
   const res = await fetch('https://api.groq.com/openai/v1/models', {
     headers: { Authorization: `Bearer ${apiKey}` },
   });
+  if (res.status === 413) { cachedModel = 'llama-3.1-8b-instant'; throw new Error('Context trimmed for Groq free tier — tap Send once more!'); }
   if (!res.ok) {
     throw new Error(`Groq models fetch failed (${res.status})`);
   }
@@ -123,8 +124,8 @@ export async function askKrioxx(
     activeCode.includes(path.split('/').pop() || '___')
   );
   const allPaths = Object.keys(files).join(', ');
-  const fileDump = `Workspace file list: [${allPaths}]\n\n` + relevantEntries
-    .map(([path, content]) => `=== FILE: ${path}${path === activeFile ? ' (ACTIVE)' : ''} ===\n${content.slice(0, 6000)}`)
+  const fileDump = `Workspace files: [${allPaths}]\n\n` + relevantEntries
+    .map(([path, content]) => `=== FILE: ${path}${path === activeFile ? ' (ACTIVE)' : ''} ===\n${content.slice(0, 4500)}`)
     .join('\n\n');
 
   const systemPrompt = `You are Krioxx, an elite C++20 coding assistant embedded inside AetherC++ IDE on Android.
@@ -148,7 +149,7 @@ RULES:
 
   const messages = [
     { role: 'system', content: systemPrompt },
-    ...history.slice(-4).map((m) => ({ role: m.role, content: m.text })),
+    ...history.slice(-3).map((m) => ({ role: m.role, content: m.text })),
     { role: 'user', content: prompt },
   ];
 
@@ -166,6 +167,7 @@ RULES:
     }),
   });
 
+  if (res.status === 413) { cachedModel = 'llama-3.1-8b-instant'; throw new Error('Context trimmed for Groq free tier — tap Send once more!'); }
   if (!res.ok) {
     cachedModel = null; // Reset cached model if Groq rotated/deprecated it
     const errTxt = await res.text();

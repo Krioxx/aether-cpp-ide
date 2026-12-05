@@ -76,7 +76,8 @@ export const IDELayout: React.FC = () => {
         termRef.current?.write(text.replace(/\n/g, '\r\n'));
         termRef.current?.setAwaitingInput(true);
       });
-      doneSub = await CppEngine.addListener('procDone', ({ exitCode }) => {
+      doneSub = await CppEngine.addListener('procDone', ({ exitCode, files: synced }: any) => {
+        if (synced && typeof synced === 'object') setFiles((prev) => ({ ...prev, ...synced }));
         setIsRunning(false);
         termRef.current?.setAwaitingInput(false);
         termRef.current?.write(`\r\n\x1b[90m[EXIT ${exitCode}]\x1b[0m\r\n`);
@@ -90,12 +91,18 @@ export const IDELayout: React.FC = () => {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); setPaletteOpen((o) => o === false); }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); setSidebarOpen((o) => o === false); }
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const k = e.key.toLowerCase();
+      if (e.shiftKey && k === 'p') { e.preventDefault(); e.stopPropagation(); setPaletteOpen((o) => !o); }
+      else if (k === 'b') { e.preventDefault(); e.stopPropagation(); setSidebarOpen((o) => !o); }
+      else if (k === 'k') { e.preventDefault(); e.stopPropagation(); setKrioxxOpen((o: boolean) => !o); }
+      else if (k === 's') { e.preventDefault(); e.stopPropagation(); saveFileToDisk(activeFile, files[activeFile] ?? '').catch(() => {}); }
+      else if (e.key === 'Enter' || k === 'j') { e.preventDefault(); e.stopPropagation(); handleRun(); }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [activeFile, files, isRunning]);
 
   useEffect(() => {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws-run`);
@@ -245,7 +252,7 @@ export const IDELayout: React.FC = () => {
 
   return (
     <div className={`flex h-[100dvh] w-screen flex-col overflow-hidden ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#0f1017]'} text-[#c0caf5] select-none`}>
-      <header className="flex h-13 shrink-0 items-center justify-between border-b border-white/10 bg-[#13141f]/85 px-2.5 backdrop-blur-md">
+      <header className={`flex h-13 shrink-0 items-center justify-between border-b border-white/10 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#13141f]/85'} px-2.5 backdrop-blur-md`}>
         <div className="flex items-center gap-2">
           <button onClick={() => setSidebarOpen((o) => o === false)} className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#7aa2f7] transition active:scale-95" title="Toggle Sidebar (Ctrl+B)"><PanelLeft size={16} /></button>
           <div className="flex items-center gap-1.5">
@@ -282,13 +289,13 @@ export const IDELayout: React.FC = () => {
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {sidebarOpen && <div onClick={() => setSidebarOpen(false)} className="fixed inset-0 z-20 bg-black/60 md:hidden" />}
         {sidebarOpen && (
-          <aside className="fixed inset-y-13 left-0 z-30 w-64 shrink-0 border-r border-white/10 bg-[#13141f]/95 shadow-2xl md:static md:shadow-none">
+          <aside className={`fixed inset-y-13 left-0 z-30 w-64 shrink-0 border-r border-white/10 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#13141f]'}/95 shadow-2xl md:static md:shadow-none`}>
             <FileExplorer tree={fileTree} activeFile={activeFile} storageMode={storageMode} onSelectFile={openFileTab} onCreateFile={(p) => { setFiles((prev) => ({ ...prev, [p]: '' })); setFileTree((prev) => [...prev, { name: p, path: p, kind: 'file' }]); openFileTab(p); }} onRenameFile={handleRename} onDeleteFile={handleDelete} onCloseSidebar={() => setSidebarOpen(false)} />
           </aside>
         )}
 
         <main className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/5 bg-[#13141f]/60 px-2">
+          <div className={`flex h-10 shrink-0 items-center justify-between border-b border-white/5 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#13141f]'}/60 px-2`}>
             <div className="flex items-center gap-1.5 overflow-x-auto">
               {openTabs.map((f) => (
                 <div key={f} onClick={() => setActiveFile(f)} className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-xs transition ${f === activeFile ? 'border border-[#7aa2f7]/40 bg-[#7aa2f7]/15 font-semibold text-white' : 'text-[#565f89] hover:text-[#a9b1d6]'}`}>
@@ -308,15 +315,15 @@ export const IDELayout: React.FC = () => {
             )}
           </div>
 
-          <div className={`flex flex-col border-t border-white/10 bg-[#0d0e14] ${termMini ? 'h-9' : termFull ? 'min-h-0 flex-1' : 'min-h-0 flex-[2]'}`}>
-            <div onClick={() => setTermMini((c) => c === false)} className="flex h-9 shrink-0 cursor-pointer items-center justify-between border-b border-white/5 bg-[#13141f] px-3 font-mono text-[11px] font-semibold text-[#7aa2f7]">
+          <div className={`flex flex-col border-t border-white/10 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#0d0e14]'} ${termMini ? 'h-9' : termFull ? 'min-h-0 flex-1' : 'min-h-0 flex-[2]'}`}>
+            <div onClick={() => setTermMini((c) => c === false)} className={`flex h-9 shrink-0 cursor-pointer items-center justify-between border-b border-white/5 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#13141f]'} px-3 font-mono text-[11px] font-semibold text-[#7aa2f7]`}>
               <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}><button onClick={() => { setBottomTab("console"); setTermMini(false); }} className={`rounded px-2 py-0.5 text-[10px] font-bold ${bottomTab === "console" ? "bg-[#7aa2f7]/20 text-[#7aa2f7]" : "text-[#565f89]"}`}>CONSOLE</button><button onClick={() => { setBottomTab("shell"); setTermMini(false); }} className={`rounded px-2 py-0.5 text-[10px] font-bold ${bottomTab === "shell" ? "bg-[#bb9af7]/20 text-[#bb9af7]" : "text-[#565f89]"}`}>SHELL / GIT</button></div>
               <div className="flex items-center gap-2"><button onClick={(e) => { e.stopPropagation(); setTermMini(false); setTermFull((f) => f === false); }} className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-[#9ece6a]">{termFull ? 'Normal' : '⛶ Full'}</button><span className="text-[10px] text-[#7aa2f7]">{termMini ? '▲ Open' : '▼ Hide'}</span></div>
             </div>
-            {termMini === false && <div className="min-h-0 flex-1 overflow-hidden"><div className={bottomTab === "console" ? "h-full" : "hidden"}><TerminalPane ref={termRef} onSubmitLine={onTermInput} /></div><div className={bottomTab === "shell" ? "h-full" : "hidden"}><ShellPane /></div></div>}
+            {termMini === false && <div className="min-h-0 flex-1 overflow-hidden"><div className={bottomTab === "console" ? "h-full" : "hidden"}><TerminalPane ref={termRef} onSubmitLine={onTermInput} /></div><div className={bottomTab === "shell" ? "h-full" : "hidden"}><ShellPane files={files} pitchBlack={settings.theme === 'pitchBlack'} onSyncFiles={(synced) => setFiles((prev) => ({ ...prev, ...synced }))} /></div></div>}
           </div>
 
-          <div className="flex h-12 shrink-0 items-center gap-1.5 overflow-x-auto border-t border-white/10 bg-[#13141f] px-2.5 md:hidden">
+          <div className={`flex h-12 shrink-0 items-center gap-1.5 overflow-x-auto border-t border-white/10 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#13141f]'} px-2.5 md:hidden`}>
             {KEYS.map((k) => (
               <button key={k.label} type="button" onPointerDown={(e) => { e.preventDefault(); handleKey(k); }} className="shrink-0 rounded-xl border border-white/10 bg-[#1f2335] px-3 py-1.5 font-mono text-xs font-bold text-[#c0caf5] active:bg-[#7aa2f7] active:text-[#0f1017]">{k.label}</button>
             ))}
@@ -340,8 +347,8 @@ export const IDELayout: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <form onSubmit={(e) => { e.preventDefault(); if (trig.trim() === '' || body.trim() === '') return; setSnippets((p) => [...p.filter((s) => s.trigger !== trig.trim()), { trigger: trig.trim(), label: 'Custom', template: body }]); setTrig(''); setBody(''); setModalOpen(false); }} className="w-full max-w-md space-y-3 rounded-2xl border border-white/10 bg-[#16161e] p-5 font-mono text-xs shadow-2xl">
             <div className="flex items-center justify-between font-bold text-[#bb9af7]"><span>+ New C++ Snippet</span><button type="button" onClick={() => setModalOpen(false)}><X size={16} /></button></div>
-            <input required value={trig} onChange={(e) => setTrig(e.target.value)} placeholder="Trigger (e.g. dfs)" className="w-full rounded-xl border border-white/10 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#0f1017]'} p-3 text-white outline-none" />
-            <textarea required rows={4} value={body} onChange={(e) => setBody(e.target.value)} placeholder={'void dfs(int u) {\n    ${1}\n}'} className="w-full rounded-xl border border-white/10 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#0f1017]'} p-3 text-white outline-none" />
+            <input required value={trig} onChange={(e) => setTrig(e.target.value)} placeholder="Trigger (e.g. dfs)" className={`w-full rounded-xl border border-white/10 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#0f1017]'} p-3 text-white outline-none`} />
+            <textarea required rows={4} value={body} onChange={(e) => setBody(e.target.value)} placeholder={'void dfs(int u) {\n    ${1}\n}'} className={`w-full rounded-xl border border-white/10 ${settings.theme === 'pitchBlack' ? 'bg-black' : 'bg-[#0f1017]'} p-3 text-white outline-none`} />
             <div className="flex justify-end gap-2"><button type="button" onClick={() => setModalOpen(false)} className="rounded-xl bg-white/5 px-4 py-2">Cancel</button><button type="submit" className="rounded-xl bg-gradient-to-r from-[#bb9af7] to-[#7aa2f7] px-4 py-2 font-bold text-[#0f1017]">Save</button></div>
           </form>
         </div>

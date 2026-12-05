@@ -70,8 +70,7 @@ public class CppEnginePlugin extends Plugin {
     }
 
     private List<File> writeWorkspaceFiles(File wsDir, JSObject filesObj, String fallbackCode, String activeFile) throws IOException {
-        deleteRecursive(wsDir);
-        wsDir.mkdirs();
+        if (!wsDir.exists()) wsDir.mkdirs();
         List<File> written = new ArrayList<>();
         if (filesObj != null && filesObj.length() > 0) {
             Iterator<String> keys = filesObj.keys();
@@ -261,7 +260,12 @@ public class CppEnginePlugin extends Plugin {
                 while ((n = is.read(buf)) != -1) { JSObject ev = new JSObject(); ev.put("text", new String(buf, 0, n, StandardCharsets.UTF_8)); notifyListeners("procOutput", ev); }
                 int runExit = runProc.waitFor();
                 stopActiveProcess();
-                JSObject doneEv = new JSObject(); doneEv.put("exitCode", runExit); notifyListeners("procDone", doneEv);
+                JSObject synced = new JSObject();
+                collectWorkspaceFiles(wsDir, "", synced);
+                JSObject doneEv = new JSObject();
+                doneEv.put("exitCode", runExit);
+                doneEv.put("files", synced);
+                notifyListeners("procDone", doneEv);
             } catch (Throwable t) { stopActiveProcess(); ret.put("started", false); ret.put("exitCode", 1); ret.put("output", "[NATIVE ERROR] " + t.getClass().getSimpleName() + ": " + t.getMessage()); call.resolve(ret); }
         }).start();
     }
@@ -286,6 +290,52 @@ public class CppEnginePlugin extends Plugin {
         activeStdin = null;
         try { if (activeProcess != null) activeProcess.destroyForcibly(); } catch (Throwable ignored) {}
         activeProcess = null;
+    }
+
+
+    private void collectWorkspaceFiles(File dir, String prefix, JSObject out) {
+        File[] list = dir.listFiles();
+        if (list == null) return;
+        for (File f : list) {
+            if (f.getName().startsWith(".")) continue;
+            String rel = prefix.isEmpty() ? f.getName() : (prefix + "/" + f.getName());
+            if (f.isDirectory()) collectWorkspaceFiles(f, rel, out);
+            else if (f.length() <= 512 * 1024) out.put(rel, readFileText(f));
+        }
+    }
+
+    @PluginMethod
+    public void runShell(PluginCall call) {
+        final String cmd = call.getString("cmd", "").trim();
+        final JSObject filesObj = call.getObject("files", null);
+        new Thread(() -> {
+            JSObject ret = new JSObject();
+            try {
+                File dir = getContext().getFilesDir(), ndkDir = new File(dir, "ndk"), linkDir = new File(dir, "liblinks"), wsDir = new File(dir, "workspace");
+                String nativeDir = getContext().getApplicationInfo().nativeLibraryDir;
+                writeWorkspaceFiles(wsDir, filesObj, "", "main.cpp");
+                String pathEnv = linkDir.getAbsolutePath() + ":" + nativeDir + ":/system/bin:/system/xbin";
+                String ldPath = linkDir.getAbsolutePath() + ":" + nativeDir;
+                String fullCmd = "export PATH=" + pathEnv + " LD_LIBRARY_PATH=" + ldPath + " HOME=" + wsDir.getAbsolutePath() + "; " + cmd + " 2>&1";
+                Process p = new ProcessBuilder("/system/bin/sh", "-c", fullCmd).directory(wsDir).redirectErrorStream(true).start();
+                StringBuilder out = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                    String line;
+                    while ((line = br.readLine()) != null) out.append(line).append("\n");
+                }
+                int code = p.waitFor();
+                JSObject synced = new JSObject();
+                collectWorkspaceFiles(wsDir, "", synced);
+                ret.put("output", out.toString());
+                ret.put("exitCode", code);
+                ret.put("files", synced);
+                call.resolve(ret);
+            } catch (Throwable t) {
+                ret.put("output", "[SHELL ERR] " + t.getMessage() + "\n");
+                ret.put("exitCode", 1);
+                call.resolve(ret);
+            }
+        }).start();
     }
 
     private String readFileText(File f) {
