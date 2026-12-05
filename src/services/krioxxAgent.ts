@@ -114,8 +114,17 @@ export async function askKrioxx(
   const apiKey = getGroqApiKey();
   const model = await resolveActiveGroqModel(apiKey);
 
-  const fileDump = Object.entries(files)
-    .map(([path, content]) => `=== FILE: ${path} ${path === activeFile ? '(ACTIVE)' : ''} ===\n${content}`)
+  const lowerPrompt = prompt.toLowerCase();
+  const activeCode = files[activeFile] || '';
+  const relevantEntries = Object.entries(files).filter(([path]) =>
+    path === activeFile ||
+    lowerPrompt.includes(path.toLowerCase()) ||
+    lowerPrompt.includes(path.split('/').pop()?.toLowerCase() || '___') ||
+    activeCode.includes(path.split('/').pop() || '___')
+  );
+  const allPaths = Object.keys(files).join(', ');
+  const fileDump = `Workspace file list: [${allPaths}]\n\n` + relevantEntries
+    .map(([path, content]) => `=== FILE: ${path}${path === activeFile ? ' (ACTIVE)' : ''} ===\n${content.slice(0, 6000)}`)
     .join('\n\n');
 
   const systemPrompt = `You are Krioxx, an elite C++20 coding assistant embedded inside AetherC++ IDE on Android.
@@ -139,7 +148,7 @@ RULES:
 
   const messages = [
     { role: 'system', content: systemPrompt },
-    ...history.slice(-6).map((m) => ({ role: m.role, content: m.text })),
+    ...history.slice(-4).map((m) => ({ role: m.role, content: m.text })),
     { role: 'user', content: prompt },
   ];
 
@@ -153,7 +162,7 @@ RULES:
       model,
       messages,
       temperature: 0.25,
-      max_tokens: 4096,
+      max_tokens: 2048,
     }),
   });
 
